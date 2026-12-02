@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Window</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: #111; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+
+  .card {
+    position: fixed; background: rgba(18, 18, 28, .42); border: 1px solid rgba(255,255,255,.12);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-radius: 14px; padding: 10px 14px; user-select: none;
+  }
+  #clockCard { top: 16px; left: 16px; }
+  #clock { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: .5px; }
+  #period { font-size: 12px; opacity: .75; margin-top: 2px; text-transform: uppercase; letter-spacing: 1.5px; }
+  #testTag { font-size: 11px; color: #ffcf7a; margin-top: 4px; display: none; }
+
+  #player { bottom: 18px; left: 50%; transform: translateX(-50%); width: min(92vw, 340px); text-align: center; }
+  #track { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #sub { font-size: 11px; opacity: .65; margin: 2px 0 8px; letter-spacing: .5px; }
+  .row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  button {
+    background: rgba(255,255,255,.12); color: #fff; border: 0; border-radius: 10px;
+    padding: 7px 12px; font-size: 14px; cursor: pointer; font-family: inherit;
+  }
+  button:hover { background: rgba(255,255,255,.22); }
+  button.on { background: rgba(255, 207, 122, .35); }
+  #play { width: 46px; font-size: 16px; }
+  input[type=range] { accent-color: #ffcf7a; }
+  #vol { width: 80px; }
+
+  #test { top: 16px; right: 16px; width: min(70vw, 260px); overflow: hidden; transition: width .35s ease, padding .35s ease, background-color .35s ease, border-color .35s ease; } 
+  #test .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; }
+  #test .head span { opacity: .85; white-space: nowrap; overflow: hidden; min-width: 0; transition: opacity .25s ease; } 
+  #testToggle { flex-shrink: 0; transition: background-color .35s ease; }
+  #testBody { display: grid; grid-template-rows: 1fr; margin-top: 10px; transition: grid-template-rows .35s ease, margin-top .35s ease, opacity .3s ease; } 
+  #testBody .inner { min-height: 0; overflow: hidden; display: grid; gap: 8px; }
+  #test.collapsed { padding: 0; background-color: transparent; border-color: transparent; }
+  #test.collapsed .head span { opacity: 0; }
+  #test.collapsed #testBody { grid-template-rows: 0fr; margin-top: 0; opacity: 0; }
+  #test.collapsed #testToggle { background-color: rgba(76, 76, 84, .49); } 
+  #test.collapsed #testToggle:hover { background-color: rgba(100, 100, 108, .55); }
+  #slider { width: 100%; }
+  #testBody .row { justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
+  #testBody button { font-size: 12px; padding: 6px 10px; }
+  @media (max-width: 600px) {
+    #test { top: auto; bottom: 120px; right: 50%; transform: translateX(50%); width: min(92vw, 340px); }
+  }
+
+  #start {
+    position: fixed; inset: 0; display: grid; place-items: center; cursor: pointer;
+    background: rgba(0,0,0,.25); font-size: 15px; letter-spacing: 1px; transition: opacity .6s;
+  }
+  #start span { background: rgba(18,18,28,.55); padding: 12px 20px; border-radius: 30px; border: 1px solid rgba(255,255,255,.15); }
+  #start.gone { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="card" id="clockCard">
+  <div id="clock">--:--:--</div>
+  <div id="period">--</div>
+  <div id="testTag">Not Live</div>
+</div>
+
+<div class="card" id="test">
+  <div class="head"><span>Testing</span><button id="testToggle">hide</button></div>
+  <div id="testBody"><div class="inner"> 
+    <input id="slider" type="range" min="0" max="1439" step="1">
+    <div class="row">
+      <button id="live" class="on">Live</button>
+      <button id="rainBtn">Rain</button>
+      <button id="starBtn">Shooting star</button>
+    </div>
+  </div></div>
+</div>
+
+<div class="card" id="player">
+  <div id="track">Window</div>
+  <div id="sub">tap to start</div>
+  <div class="row">
+    <button id="prev" title="Previous (←)">⏮</button>
+    <button id="play" title="Play/Pause (space)">▶</button>
+    <button id="next" title="Next (→)">⏭</button>
+    <input id="vol" type="range" min="0" max="1" step="0.01" value="0.7" title="Volume">
+  </div>
+</div>
+
+<div id="start"><span>click anywhere to open the window ♪</span></div>
+
+<script>
+
+//helpers
+
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+function rng(seed) { let s = seed >>> 0; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
+
+// Time
+let live = true, testMinute = 720;
+function minutesNow() {
+  if (!live) return testMinute;
+  const d = new Date();
+  return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+}
+function periodOf(m) {
+  if (m >= 300 && m < 660) return 'morning';
+  if (m >= 660 && m < 1020) return 'afternoon';
+  if (m >= 1020 && m < 1260) return 'evening';
+  return 'night';
+}
+
+// sky colours through the day: [minute, top, bottom]
+const SKY = [
+  [0,    '#070b1f', '#151b3d'],
+  [300,  '#0e1433', '#262a55'],
+  [350,  '#33407a', '#e58f73'],
+  [400,  '#5f93cf', '#f6c89a'],
+  [480,  '#4f92d8', '#b9dcf3'],
+  [960,  '#4b8bd3', '#bddcf1'],
+  [1050, '#4a62a6', '#f3a25d'],
+  [1110, '#2b2d68', '#d0627a'],
+  [1180, '#14183d', '#3a2d5c'],
+  [1260, '#0a0e27', '#1a1f45'],
+  [1440, '#070b1f', '#151b3d'],
+].map(([m, a, b]) => [m, hex(a), hex(b)]);
+function skyAt(m) {
+  for (let i = 0; i < SKY.length - 1; i++) {
+    const [m0, t0, b0] = SKY[i], [m1, t1, b1] = SKY[i + 1];
+    if (m >= m0 && m <= m1) { const t = smooth(0, 1, (m - m0) / (m1 - m0)); return [mix(t0, t1, t), mix(b0, b1, t)]; }
+  }
+  return [SKY[0][1], SKY[0][2]];
+}
+
+// layout
+
+const cv = $('c'), main = cv.getContext('2d');
+const roomCv = document.createElement('canvas'), roomG = roomCv.getContext('2d');
+let g = main;
+let W, H, win, floorY, frame;
+const hills = [], stars = [], clouds = [], drops = [];
+function layout() {
+  const portrait = W < H, ww = Math.min(W * (portrait ? 0.8 : 0.62), H * 0.62);
+  win = { w: ww, h: ww * 0.8, x: (W - ww) / 2, y: H * (portrait ? 0.17 : 0.12) };
+  frame = win.w * 0.035;
+  floorY = Math.min(Math.max(win.y + win.h + win.w * 0.22, H * 0.74), H * 0.9);
+
+  const r = rng(7);
+  hills.length = 0;
+  [[0.60, 0.07, '#8fb0c8', '#1b2342'], [0.71, 0.05, '#6a9479', '#141a33'], [0.84, 0.035, '#44704f', '#0d1124']].forEach(([base, amp, day, night]) => {
+    const p1 = r() * 6, p2 = r() * 6, pts = [];
+    for (let i = 0; i <= 60; i++) { const t = i / 60; pts.push(base + Math.sin(t * 5 + p1) * amp * 0.6 + Math.sin(t * 11 + p2) * amp * 0.4); }
+    hills.push({ pts, day: hex(day), night: hex(night) });
+  });
+  stars.length = 0;
+  for (let i = 0; i < 90; i++) stars.push({ x: r(), y: r() * 0.62, r: r() < 0.15 ? 2 : 1.2, b: 0.5 + r() * 0.5, sp: 1 + r() * 2, ph: r() * 6 });
+  if (!clouds.length) for (let i = 0; i < 5; i++) clouds.push({ x: r() * 1.2, y: 0.08 + r() * 0.3, s: 0.6 + r() * 0.6, v: 0.004 + r() * 0.006 });
+  drops.length = 0;
+  for (let i = 0; i < 130; i++) drops.push({ x: r(), y: r(), l: 0.03 + r() * 0.04, v: 0.9 + r() * 0.6 });
+}
+function hillY(layer, t) {
+  const p = hills[layer].pts, f = clamp(t, 0, 1) * 60, i = Math.floor(f), k = f - i;
+  return win.y + win.h * lerp(p[i], p[Math.min(i + 1, 60)], k);
+}
+function resize() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = roomCv.width = W * dpr; cv.height = roomCv.height = H * dpr;
+  main.setTransform(dpr, 0, 0, dpr, 0, 0); roomG.setTransform(dpr, 0, 0, dpr, 0, 0);
+  layout();
+}
+addEventListener('resize', resize);
+resize();
+
+// events
+const rain = { on: false, v: 0, until: 0 };
+const shooting = [];
+function shootStar() {
+  shooting.push({ x: 0.2 + Math.random() * 0.6, y: 0.05 + Math.random() * 0.2, vx: (Math.random() < .5 ? -1 : 1) * (0.5 + Math.random() * 0.3), vy: 0.25 + Math.random() * 0.15, life: 1 });
+}
+function setRain(on, minutes = 0) {
+  rain.on = on; rain.until = on && minutes ? performance.now() + minutes * 60000 : 0;
+  $('rainBtn').classList.toggle('on', on);
+}
+let eventClock = 0;
+function randomEvents(dt, dl) {
+  eventClock += dt;
+  if (eventClock < 1) return;
+  eventClock = 0;
+  if (dl < 0.3 && Math.random() < 1 / 45) shootStar();                  
+  if (live && !rain.on && Math.random() < 1 / 900) setRain(true, 2 + Math.random() * 5); // rare rain
+  if (rain.until && performance.now() > rain.until) setRain(false);
+}
+
+// Drawing the outside scene (sky, hills, stars, sun/moon, clouds, rain)
+function drawOutside(m, dl, sunT, alt, now) {
+  const { x, y, w, h } = win;
+  const [top, bot] = skyAt(m);
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+
+  let gr = g.createLinearGradient(0, y, 0, y + h);
+  gr.addColorStop(0, rgb(top)); gr.addColorStop(0.75, rgb(bot)); gr.addColorStop(1, rgb(bot));
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+
+  // stars
+  const sa = Math.pow(1 - dl, 2) * (1 - rain.v * 0.9);
+  if (sa > 0.01) for (const s of stars) {
+    g.fillStyle = `rgba(255,252,235,${sa * s.b * (0.6 + 0.4 * Math.sin(now * s.sp + s.ph))})`;
+    g.fillRect(x + s.x * w, y + s.y * h, s.r, s.r);
+  }
+
+  // shooting stars
+  for (const s of shooting) {
+    const sx = x + s.x * w, sy = y + s.y * h, tx = sx - s.vx * w * 0.12, ty = sy - s.vy * h * 0.12; // h for y so the tail matches the direction it moves
+    const lg = g.createLinearGradient(sx, sy, tx, ty);
+    lg.addColorStop(0, `rgba(255,255,255,${s.life * Math.max(0.5, 1 - dl)})`); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.strokeStyle = lg; g.lineWidth = 2; g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke();
+  }
+
+  const horizon = y + h * 0.7;
+
+  // moon (crescent) 
+  const moonT = ((m - 1080 + 1440) % 1440) / 720, malt = Math.sin(Math.PI * moonT);
+  if (moonT <= 1 && malt > -0.1) {
+    const mr = w * 0.035, mx = x + w * (-0.05 + 1.1 * moonT), my = horizon - malt * h * 0.6;
+    const ma = smooth(0.7, 0.2, dl) * (1 - rain.v * 0.7);
+    let rg = g.createRadialGradient(mx, my, mr, mx, my, mr * 5);
+    rg.addColorStop(0, `rgba(210,225,255,${0.22 * ma})`); rg.addColorStop(1, 'rgba(210,225,255,0)');
+    g.fillStyle = rg; g.fillRect(mx - mr * 5, my - mr * 5, mr * 10, mr * 10);
+    g.save(); g.beginPath(); g.rect(x, y, w, h);
+    g.moveTo(mx + mr * 0.45 + mr * 0.9, my - mr * 0.25); g.arc(mx + mr * 0.45, my - mr * 0.25, mr * 0.9, 0, Math.PI * 2);
+    g.clip('evenodd');
+    g.fillStyle = `rgba(246,242,222,${Math.max(ma, 0.15)})`; g.beginPath(); g.arc(mx, my, mr, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+
+  // sun 
+  if (sunT > -0.1 && sunT < 1.1) {
+    const sr = w * 0.045, sx = x + w * (-0.05 + 1.1 * sunT), sy = horizon - alt * h * 0.6;
+    const col = mix(hex('#ff9a5a'), hex('#fff3cf'), smooth(0, 0.5, alt));
+    const sa2 = 1 - rain.v * 0.8;
+    let rg = g.createRadialGradient(sx, sy, sr * 0.8, sx, sy, sr * 6);
+    rg.addColorStop(0, rgb(col, 0.45 * sa2)); rg.addColorStop(1, rgb(col, 0));
+    g.fillStyle = rg; g.fillRect(sx - sr * 6, sy - sr * 6, sr * 12, sr * 12);
+    g.fillStyle = rgb(col, sa2); g.beginPath(); g.arc(sx, sy, sr, 0, Math.PI * 2); g.fill();
+  }
+
+  // clouds
+  const cBase = mix(mix(hex('#2a3050'), hex('#ffffff'), dl), bot, 0.3);
+  const cCol = mix(cBase, hex('#8a919c'), rain.v * 0.7);
+  for (const c of clouds) {
+    const cx = x + (c.x - 0.1) * w, cy = y + c.y * h, cr = w * 0.055 * c.s;
+    g.fillStyle = rgb(cCol, lerp(0.5, 0.9, dl) + rain.v * 0.1);
+    g.beginPath();
+    for (const [ox, oy, s] of [[0, 0, 1], [0.85, 0.15, 0.8], [-0.85, 0.18, 0.75], [0.35, -0.35, 0.75], [-0.35, -0.25, 0.65]]) {
+      g.moveTo(cx + ox * cr + s * cr, cy + oy * cr); g.arc(cx + ox * cr, cy + oy * cr, s * cr, 0, Math.PI * 2);
+    }
+    g.fill();
+  }
+
+  // hills
+  hills.forEach((hl, i) => {
+    let col = mix(hl.night, hl.day, dl);
+    col = mix(col, bot, i === 0 ? 0.35 : 0.12);
+    g.fillStyle = rgb(col);
+    g.beginPath(); g.moveTo(x, y + h);
+    hl.pts.forEach((p, k) => g.lineTo(x + (k / 60) * w, y + h * p));
+    g.lineTo(x + w, y + h); g.fill();
+
+    if (i === 1) { // little cottage with a light on at night
+      const hx = x + w * 0.68, hy = hillY(1, 0.68), s = w * 0.035;
+      g.fillStyle = rgb(mix(col, [0, 0, 0], 0.25));
+      g.fillRect(hx - s, hy - s * 1.2, s * 2, s * 1.4);
+      g.beginPath(); g.moveTo(hx - s * 1.25, hy - s * 1.2); g.lineTo(hx, hy - s * 2.1); g.lineTo(hx + s * 1.25, hy - s * 1.2); g.fill();
+      const lit = smooth(0.5, 0.15, dl);
+      g.fillStyle = lit > 0.02 ? `rgba(255,205,120,${lit})` : rgb(mix(col, [0, 0, 0], 0.45));
+      g.fillRect(hx - s * 0.45, hy - s * 0.8, s * 0.5, s * 0.45);
+    }
+    if (i === 2) { // pine trees
+      g.fillStyle = rgb(mix(col, [0, 0, 0], 0.3));
+      for (const [t, sc] of [[0.06, 1], [0.12, 0.8], [0.18, 1.15], [0.8, 0.9], [0.87, 1.2], [0.94, 0.85]]) {
+        const tx = x + w * t, ty = hillY(2, t) + 2, th = h * 0.14 * sc;
+        g.beginPath(); g.moveTo(tx - th * 0.3, ty); g.lineTo(tx, ty - th); g.lineTo(tx + th * 0.3, ty); g.fill();
+      }
+    }
+  });
+
+  // rain
+  if (rain.v > 0.01) {
+    g.fillStyle = `rgba(70,80,95,${0.35 * rain.v})`; g.fillRect(x, y, w, h);
+    g.strokeStyle = `rgba(205,215,235,${0.45 * rain.v})`; g.lineWidth = 1;
+    g.beginPath();
+    for (const d of drops) { const dx = x + d.x * w, dy = y + d.y * h; g.moveTo(dx, dy); g.lineTo(dx - d.l * w * 0.15, dy + d.l * h); }
+    g.stroke();
+  }
+
+  // glass reflection
+  gr = g.createLinearGradient(x, y, x + w, y + h);
+  gr.addColorStop(0, 'rgba(255,255,255,0.07)'); gr.addColorStop(0.35, 'rgba(255,255,255,0)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.04)'); gr.addColorStop(0.7, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  g.restore();
+}
+
+function panes() {
+  const { x, y, w, h } = win, m = frame * 0.5;
+  const cw = (w - m) / 2, ch = (h - m) / 2;
+  return [[x, y, cw, ch], [x + cw + m, y, cw, ch], [x, y + ch + m, cw, ch], [x + cw + m, y + ch + m, cw, ch]];
+}
+
+function drawRoom(m, now) {
+  const { x, y, w, h } = win;
+  // wall
+  g.fillStyle = '#e4d4bc'; g.fillRect(0, 0, W, floorY);
+  g.fillStyle = 'rgba(120,90,60,0.035)';
+  for (let i = 0; i < W; i += 44) g.fillRect(i, 0, 20, floorY);
+  // floor
+  let gr = g.createLinearGradient(0, floorY, 0, H);
+  gr.addColorStop(0, '#9a6c46'); gr.addColorStop(1, '#6c4930');
+  g.fillStyle = gr; g.fillRect(0, floorY, W, H - floorY);
+  g.strokeStyle = 'rgba(0,0,0,0.12)'; g.lineWidth = 1;
+  for (let i = 1; i < 7; i++) { const py = floorY + (H - floorY) * Math.pow(i / 7, 1.5); g.beginPath(); g.moveTo(0, py); g.lineTo(W, py); g.stroke(); }
+  g.fillStyle = '#d2c4ae'; g.fillRect(0, floorY - 12, W, 12);
+  g.fillStyle = 'rgba(0,0,0,0.08)'; g.fillRect(0, floorY - 1, W, 3);
+  g.save(); g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+  for (const p of panes()) g.fillRect(...p);
+  g.restore();
+}
+
+function drawFront(m, now) {
+  const { x, y, w, h } = win;
+  let gr;
+  // window frame 
+  g.fillStyle = '#f2ede5';
+  g.beginPath(); g.rect(x - frame, y - frame, w + frame * 2, h + frame * 2);
+  for (const p of panes()) g.rect(...p);
+  g.fill('evenodd');
+  g.strokeStyle = 'rgba(0,0,0,0.12)'; g.lineWidth = 1; g.strokeRect(x - frame, y - frame, w + frame * 2, h + frame * 2);
+
+  // sill
+  const sx = x - frame * 2.5, sy = y + h + frame, sw = w + frame * 5, sh = frame * 1.1;
+  g.fillStyle = '#f6f2eb'; g.fillRect(sx, sy, sw, sh);
+  g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(sx, sy + sh, sw, frame * 0.4);
+
+  // plant 
+  const px = x + w * 0.13, ps = w * 0.05;
+  g.fillStyle = '#4f7a4f';
+  for (const [a, l] of [[-0.9, 1.5], [-0.4, 1.9], [0, 2.2], [0.4, 1.8], [0.9, 1.4]]) {
+    g.save(); g.translate(px, sy - ps * 0.9); g.rotate(a + Math.sin(now * 0.7 + a) * 0.03);
+    g.beginPath(); g.ellipse(0, -ps * l * 0.5, ps * 0.28, ps * l * 0.5, 0, 0, Math.PI * 2); g.fill(); g.restore();
+  }
+  g.fillStyle = '#c0704f';
+  g.beginPath(); g.moveTo(px - ps * 0.7, sy - ps); g.lineTo(px + ps * 0.7, sy - ps); g.lineTo(px + ps * 0.5, sy); g.lineTo(px - ps * 0.5, sy); g.fill();
+
+  // mug steaming in the morning
+  const mx = x + w * 0.84, ms = w * 0.03;
+  g.fillStyle = '#e9e2d6'; g.fillRect(mx - ms, sy - ms * 1.6, ms * 2, ms * 1.6);
+  g.strokeStyle = '#e9e2d6'; g.lineWidth = ms * 0.35;
+  g.beginPath(); g.arc(mx + ms * 1.1, sy - ms * 0.85, ms * 0.45, -Math.PI / 2, Math.PI / 2); g.stroke();
+  if (periodOf(m) === 'morning') {
+    g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 1.5;
+    for (let k = -1; k <= 1; k += 2) {
+      g.beginPath();
+      for (let i = 0; i <= 12; i++) { const t = i / 12; g.lineTo(mx + k * ms * 0.4 + Math.sin(t * 6 + now * 2 + k) * ms * 0.25, sy - ms * 1.8 - t * ms * 2.5); }
+      g.stroke();
+    }
+  }
+
+  // curtains
+  const rodY = y - frame * 3, cw = w * 0.22, cTop = rodY, cBot = floorY - 18;
+  g.fillStyle = '#5b4636'; g.fillRect(x - w * 0.3, rodY - 3, w * 1.6, 5);
+  for (const side of [-1, 1]) {
+    const cx0 = side < 0 ? x - cw + frame * 0.5 : x + w - frame * 0.5;
+    gr = g.createLinearGradient(cx0, 0, cx0 + cw, 0);
+    for (let i = 0; i <= 6; i++) gr.addColorStop(i / 6, i % 2 ? '#86a391' : '#6c8a77');
+    g.fillStyle = gr;
+    g.beginPath(); g.moveTo(cx0, cTop); g.lineTo(cx0 + cw, cTop);
+    const sway = Math.sin(now * 0.6 + side) * 2;
+    for (let i = 0; i <= 6; i++) g.lineTo(cx0 + cw - (i / 6) * cw + sway, cBot + (i % 2 ? 6 : 0));
+    g.closePath(); g.fill();
+  }
+}
+
+function lampPos() {
+  const lx = Math.min(W - 40, win.x + win.w + win.w * 0.42);
+  return { x: lx, y: win.y + win.h * 0.5, s: win.w * 0.09 };
+}
+function drawLamp(on) {
+  const L = lampPos(), base = floorY + (H - floorY) * 0.3;
+  g.fillStyle = '#3c3430';
+  g.fillRect(L.x - 2, L.y, 4, base - L.y);
+  g.beginPath(); g.ellipse(L.x, base, L.s * 0.6, L.s * 0.15, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = on > 0.05 ? rgb(mix(hex('#c9b79a'), hex('#ffd9a0'), on)) : '#c9b79a';
+  g.beginPath(); g.moveTo(L.x - L.s * 0.5, L.y - L.s * 0.9); g.lineTo(L.x + L.s * 0.5, L.y - L.s * 0.9);
+  g.lineTo(L.x + L.s * 0.85, L.y); g.lineTo(L.x - L.s * 0.85, L.y); g.fill();
+}
+
+function drawLight(m, dl, sunT, alt, lampOn) {
+  const { x, y, w, h } = win;
+  // darkness over the room (but not the glass)
+  g.save(); g.globalCompositeOperation = 'lighter';
+  // sunlight patch on the floor
+  const sunVis = smooth(-0.05, 0.25, alt) * (1 - rain.v * 0.85);
+  if (sunVis > 0.01 && sunT > 0 && sunT < 1) {
+    const shift = (0.5 - sunT) * w * 1.4, a = 0.16 * sunVis;
+    const col = mix(hex('#ffb070'), hex('#fff0c8'), smooth(0, 0.5, alt));
+    const gr = g.createLinearGradient(0, floorY, 0, H);
+    gr.addColorStop(0, rgb(col, a)); gr.addColorStop(1, rgb(col, 0));
+    g.fillStyle = gr;
+    g.beginPath(); g.moveTo(x + shift * 0.2, floorY); g.lineTo(x + w + shift * 0.2, floorY);
+    g.lineTo(x + w * 1.1 + shift, H); g.lineTo(x - w * 0.1 + shift, H); g.fill();
+    // glow around the window
+    const rg = g.createRadialGradient(x + w / 2, y + h / 2, w * 0.3, x + w / 2, y + h / 2, w * 1.1);
+    rg.addColorStop(0, rgb(col, 0.1 * sunVis)); rg.addColorStop(1, rgb(col, 0));
+    g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  }
+  // lamp glow
+  if (lampOn > 0.01) {
+    const L = lampPos();
+    const rg = g.createRadialGradient(L.x, L.y, 0, L.x, L.y, Math.max(W, H) * 0.55);
+    rg.addColorStop(0, `rgba(255,180,100,${0.42 * lampOn})`); rg.addColorStop(0.4, `rgba(255,160,80,${0.12 * lampOn})`); rg.addColorStop(1, 'rgba(255,150,80,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  }
+  g.restore();
+}
+
+
+// chords as semitones from the root (with 9ths for the jazzy afternoon stuff)
+const MAJ = { I: [0, 4, 7, 11, 14], ii: [2, 5, 9, 12, 16], iii: [4, 7, 11, 14, 18], IV: [5, 9, 12, 16, 19], V: [7, 11, 14, 17, 21], vi: [9, 12, 16, 19, 23] };
+const MIN = { i: [0, 3, 7, 10, 14], iv: [5, 8, 12, 15, 19], v: [7, 10, 14, 17, 21], III: [3, 7, 10, 14, 17], VI: [8, 12, 15, 19, 22], VII: [10, 14, 17, 20, 24] };
+const PENT_MAJ = [0, 2, 4, 7, 9], PENT_MIN = [0, 3, 5, 7, 10];
+
+// styles for each period of the day, plus some defaults for all tracks
+const STYLE = {
+  morning:   { drums: 'pop',      bass: 'bounce', pad: 'stab',   swing: 0.02, cutoff: 6500, verb: 0.2,  delay: 0.12, crackle: 0.04, bpc: 1, oct: 24 },
+  afternoon: { drums: 'lofi',     bass: 'lofi',   pad: 'rhodes', swing: 0.18, cutoff: 2300, verb: 0.3,  delay: 0.1,  crackle: 0.35, bpc: 1, oct: 24 },
+  evening:   { drums: 'halftime', bass: 'long',   pad: 'warm',   swing: 0.06, cutoff: 3200, verb: 0.38, delay: 0.3,  crackle: 0.12, bpc: 1, oct: 24 },
+  night:     { drums: 'none',     bass: 'sub',    pad: 'swell',  swing: 0,    cutoff: 1300, verb: 0.6,  delay: 0.42, crackle: 0.05, bpc: 2, oct: 24 },
+};
+const T = (period, name, bpm, root, prog, o = {}) => ({ name, bpm, root, prog, minor: false, density: 0.3, seed: name.length * 7, ...STYLE[period], ...o });
+
+const TRACKS = {
+  morning: [
+    T('morning', 'Sunbeam Toast', 118, 48, [MAJ.I, MAJ.V, MAJ.vi, MAJ.IV], { lead: 'square', melody: 'arp16', seed: 11 }),
+    T('morning', 'Paper Birds', 124, 43, [MAJ.I, MAJ.IV, MAJ.vi, MAJ.V], { lead: 'pluck', melody: 'walk', density: 0.6, seed: 5, oct: 36 }),
+    T('morning', 'Kettle Song', 110, 50, [MAJ.IV, MAJ.I, MAJ.V, MAJ.vi], { lead: 'square', melody: 'arp8', pad: 'warm', seed: 23 }),
+  ],
+  afternoon: [
+    T('afternoon', 'Lazy Clouds', 82, 53, [MAJ.ii, MAJ.V, MAJ.I, MAJ.vi], { lead: 'rhodes', melody: 'sparse', density: 0.22, seed: 7 }),
+    T('afternoon', 'Window Seat', 76, 46, [MAJ.I, MAJ.IV, MAJ.iii, MAJ.vi], { lead: 'pluck', melody: 'sparse', density: 0.2, seed: 19, cutoff: 1900 }),
+    T('afternoon', 'Lemon Hours', 86, 51, [MIN.i, MIN.iv, MIN.VII, MIN.III], { minor: true, lead: 'rhodes', melody: 'walk', density: 0.28, seed: 31 }),
+  ],
+  evening: [
+    T('evening', 'Golden Hour', 92, 52, [MIN.i, MIN.VI, MIN.III, MIN.VII], { minor: true, lead: 'pluck', melody: 'arp8', seed: 9 }),
+    T('evening', 'Streetlights', 88, 45, [MIN.iv, MIN.i, MIN.VI, MIN.v], { minor: true, lead: 'rhodes', melody: 'walk', density: 0.3, seed: 41 }),
+    T('evening', 'Walk Home', 96, 50, [MAJ.IV, MAJ.iii, MAJ.ii, MAJ.I], { lead: 'pluck', melody: 'walk', density: 0.35, seed: 13 }),
+  ],
+  night: [
+    T('night', 'Moon Tea', 56, 50, [MAJ.I, MAJ.IV], { lead: 'musicbox', melody: 'sparse', density: 0.16, seed: 3 }),
+    T('night', 'Sleepy Static', 52, 45, [MIN.i, MIN.VI], { minor: true, lead: 'bell', melody: 'sparse', density: 0.12, seed: 17, cutoff: 1000 }),
+    T('night', '3 AM Stars', 60, 48, [MAJ.IV, MAJ.I, MAJ.vi, MAJ.I], { lead: 'musicbox', melody: 'sparse', density: 0.1, seed: 29 }),
+  ],
+};
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+
+const A = { ctx: null, master: null, verb: null, noise: null, bus: null, track: null, step: 0, next: 0, playing: false, period: null, idx: 0, rainGain: null, crackle: null };
+
+function initAudio() {
+  const ctx = A.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  A.master = ctx.createGain(); A.master.gain.value = +$('vol').value;
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14;
+  A.master.connect(comp); comp.connect(ctx.destination);
+
+  // reverb from a generated impulse
+  const len = ctx.sampleRate * 3.5, ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5); }
+  A.verb = ctx.createConvolver(); A.verb.buffer = ir; A.verb.connect(A.master);
+
+  A.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const nd = A.noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+
+  // vinyl crackle bed (loudness changes per track)
+  const cb = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate), cd = cb.getChannelData(0);
+  for (let i = 0; i < cd.length; i++) cd[i] = (Math.random() < 0.0006 ? (Math.random() * 2 - 1) * 0.6 : 0) + (Math.random() * 2 - 1) * 0.004;
+  const cs = ctx.createBufferSource(); cs.buffer = cb; cs.loop = true;
+  A.crackle = ctx.createGain(); A.crackle.gain.value = 0; cs.connect(A.crackle); A.crackle.connect(A.master); cs.start();
+
+  // rain sound bed
+  const rs = ctx.createBufferSource(); rs.buffer = A.noise; rs.loop = true;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 300;
+  A.rainGain = ctx.createGain(); A.rainGain.gain.value = 0;
+  rs.connect(lp); lp.connect(hp); hp.connect(A.rainGain); A.rainGain.connect(A.master); rs.start();
+
+  setInterval(scheduler, 25);
+}
+
+function makeBus(tr) {
+  const ctx = A.ctx, beat = 60 / tr.bpm;
+  const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = tr.cutoff; filter.Q.value = 0.5;
+  const out = ctx.createGain(); out.gain.setValueAtTime(0, ctx.currentTime); out.gain.linearRampToValueAtTime(1, ctx.currentTime + 2);
+  // echo (dotted 8th)
+  const delay = ctx.createDelay(3); delay.delayTime.value = beat * 0.75;
+  const fb = ctx.createGain(); fb.gain.value = 0.38;
+  const wet = ctx.createGain(); wet.gain.value = tr.delay;
+  filter.connect(out);
+  filter.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(out);
+  const send = ctx.createGain(); send.gain.value = tr.verb;
+  out.connect(A.master); out.connect(send); send.connect(A.verb);
+  return { filter, out };
+}
+
+
+function buildMelody(tr) {
+  const r = rng(tr.seed), scale = tr.minor ? PENT_MIN : PENT_MAJ, notes = [];
+  for (let o = 0; o < 2; o++) scale.forEach(s => notes.push(s + 12 * o));
+  let idx = 4; const mel = [];
+  for (let i = 0; i < 64; i++) {
+    const onBeat = tr.melody === 'sparse' ? i % 4 === 0 : i % 2 === 0;
+    if (r() < tr.density * (onBeat ? 1 : 0.3)) { idx = clamp(idx + Math.round((r() - 0.5) * 4), 0, notes.length - 1); mel.push(notes[idx]); }
+    else mel.push(null);
+  }
+  return mel;
+}
+
+function tone(t, freq, dur, { type = 'sine', vol = 0.1, a = 0.01, r = 0.3, detune = 0 } = {}) {
+  const ctx = A.ctx, o = ctx.createOscillator(), gn = ctx.createGain();
+  o.type = type; o.frequency.value = freq; o.detune.value = detune;
+  gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(vol, t + a);
+  gn.gain.linearRampToValueAtTime(vol * 0.7, t + a + dur); gn.gain.linearRampToValueAtTime(0, t + a + dur + r);
+  o.connect(gn); gn.connect(A.bus.filter); o.start(t); o.stop(t + a + dur + r + 0.05);
+}
+function noiseHit(t, { vol = 0.1, type = 'highpass', freq = 6000, decay = 0.05 } = {}) {
+  const ctx = A.ctx, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), gn = ctx.createGain();
+  s.buffer = A.noise; f.type = type; f.frequency.value = freq;
+  gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+  s.connect(f); f.connect(gn); gn.connect(A.bus.filter); s.start(t, Math.random()); s.stop(t + decay + 0.05);
+}
+function kick(t, vol = 0.55, punch = 110) {
+  const ctx = A.ctx, o = ctx.createOscillator(), gn = ctx.createGain();
+  o.frequency.setValueAtTime(punch, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+  gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+  o.connect(gn); gn.connect(A.bus.filter); o.start(t); o.stop(t + 0.32);
+}
+
+// lead instruments
+function lead(kind, t, f) {
+  switch (kind) {
+    case 'square':   tone(t, f, 0.04, { type: 'square', vol: 0.028, a: 0.003, r: 0.16 }); break;
+    case 'pluck':    tone(t, f, 0.03, { type: 'triangle', vol: 0.07, a: 0.004, r: 0.45 });
+                     tone(t, f * 2, 0.01, { type: 'sine', vol: 0.012, a: 0.002, r: 0.15 }); break;
+    case 'rhodes':   tone(t, f, 0.08, { vol: 0.06, a: 0.005, r: 1.1, detune: -4 });
+                     tone(t, f, 0.08, { vol: 0.04, a: 0.005, r: 1.1, detune: 4 });
+                     tone(t, f * 2, 0.02, { vol: 0.012, a: 0.003, r: 0.3 }); break;
+    case 'bell':     tone(t, f, 0.02, { vol: 0.06, a: 0.004, r: 2.2 });
+                     tone(t, f * 2.76, 0.01, { vol: 0.01, a: 0.003, r: 0.9 }); break;
+    case 'musicbox': tone(t, f * 2, 0.01, { vol: 0.045, a: 0.002, r: 1.3 });
+                     tone(t, f * 4, 0.005, { vol: 0.008, a: 0.002, r: 0.4 }); break;
+  }
+}
+
+function playStep(step, t) {
+  const tr = A.track, beat = 60 / tr.bpm, s = step % 16, span = 16 * tr.bpc, bs = step % span;
+  const chord = tr.prog[Math.floor(step / span) % tr.prog.length], root = tr.root;
+  const four = chord.slice(0, 4);
+
+  // chords
+  if (tr.pad === 'stab') {
+    if (s % 4 === 2) four.forEach(n => tone(t, midi(root + 12 + n), beat * 0.12, { type: 'triangle', vol: 0.022, a: 0.004, r: 0.12 }));
+    if (s === 0) four.forEach(n => tone(t, midi(root + 12 + n), beat * 3.5, { vol: 0.012, a: 0.2, r: 0.6 }));
+  } else if (tr.pad === 'rhodes') {
+    if (s === 0 || s === 7) chord.forEach(n => {
+      tone(t, midi(root + 12 + n), beat * 1.2, { vol: 0.022, a: 0.006, r: 1.2, detune: -5 });
+      tone(t, midi(root + 12 + n), beat * 1.2, { vol: 0.016, a: 0.006, r: 1.2, detune: 5 });
+    });
+  } else if (tr.pad === 'warm') {
+    if (s === 0) four.forEach((n, i) => {
+      tone(t, midi(root + 12 + n), beat * 3.4, { type: 'triangle', vol: 0.03, a: 0.35, r: 1.2, detune: i % 2 ? 7 : -7 });
+      tone(t, midi(root + 12 + n), beat * 3.4, { vol: 0.025, a: 0.5, r: 1.2 });
+    });
+  } else if (tr.pad === 'swell') {
+    if (bs === 0) four.forEach((n, i) => {
+      tone(t, midi(root + 12 + n), beat * 4 * tr.bpc - 2, { type: 'triangle', vol: 0.028, a: 2.5, r: 3, detune: i % 2 ? 8 : -8 });
+      tone(t, midi(root + n), beat * 4 * tr.bpc - 2, { vol: 0.02, a: 3, r: 3 });
+    });
+  }
+
+  // bass
+  const b = midi(root - 12 + chord[0]);
+  if (tr.bass === 'bounce' && s % 2 === 0) tone(t, s % 4 === 2 ? b * 2 : b, beat * 0.35, { type: 'triangle', vol: 0.12, a: 0.005, r: 0.08 });
+  if (tr.bass === 'lofi' && (s === 0 || s === 10)) tone(t, b, beat * 0.9, { vol: 0.17, a: 0.01, r: 0.25 });
+  if (tr.bass === 'long' && (s === 0 || s === 11)) tone(t, b, beat * (s ? 1 : 2.2), { vol: 0.15, a: 0.02, r: 0.4 });
+  if (tr.bass === 'sub' && bs === 0) tone(t, b, beat * 4 * tr.bpc - 1.5, { vol: 0.1, a: 1.5, r: 2 });
+
+  // melody
+  const arp = [four[0], four[1], four[2], four[3], four[0] + 12, four[3], four[2], four[1]];
+  let n = null;
+  if (tr.melody === 'arp16') n = arp[step % 8];
+  else if (tr.melody === 'arp8') n = s % 2 === 0 ? arp[(step / 2) % 8] : null;
+  else n = A.mel[step % 64];
+  if (n !== null) lead(tr.lead, t, midi(root + tr.oct + n));
+
+  // drums
+  if (tr.drums === 'pop') {
+    if (s % 4 === 0) kick(t, 0.6, 140);
+    if (s === 4 || s === 12) { noiseHit(t, { vol: 0.16, type: 'bandpass', freq: 1500, decay: 0.14 }); noiseHit(t + 0.012, { vol: 0.1, type: 'bandpass', freq: 1200, decay: 0.12 }); }
+    if (s % 4 === 2) noiseHit(t, { vol: 0.06, freq: 7500, decay: 0.14 });
+    else if (s % 2 === 1) noiseHit(t, { vol: 0.02, freq: 9000, decay: 0.03 });
+  } else if (tr.drums === 'lofi') {
+    if (s === 0 || s === 7 || s === 10) kick(t, 0.5, 95);
+    if (s === 4 || s === 12) noiseHit(t, { vol: 0.1, type: 'bandpass', freq: 1800, decay: 0.2 });
+    if (s % 2 === 0) noiseHit(t, { vol: 0.025 + (s % 4 === 2 ? 0.012 : 0), freq: 7000, decay: 0.04 });
+  } else if (tr.drums === 'halftime') {
+    if (s === 0 || s === 11) kick(t, 0.45, 90);
+    if (s === 8) noiseHit(t, { vol: 0.09, type: 'bandpass', freq: 1600, decay: 0.3 });
+    noiseHit(t, { vol: s % 2 ? 0.008 : 0.016, freq: 8500, decay: 0.035 }); // shaker
+  }
+}
+
+function scheduler() {
+  if (!A.playing || !A.track) return;
+  const s16 = 60 / A.track.bpm / 4;
+  while (A.next < A.ctx.currentTime + 0.15) {
+    const swing = A.step % 2 ? s16 * A.track.swing : 0;
+    playStep(A.step, A.next + swing);
+    A.next += s16; A.step++;
+  }
+}
+
+function setTrack(period, idx) {
+  const list = TRACKS[period];
+  A.period = period; A.idx = (idx + list.length) % list.length;
+  const tr = list[A.idx];
+  $('track').textContent = tr.name;
+  $('sub').textContent = `${period} · ${A.idx + 1} of ${list.length}`;
+  if (!A.ctx) return;
+  if (A.bus) { const old = A.bus; old.out.gain.cancelScheduledValues(A.ctx.currentTime); old.out.gain.setTargetAtTime(0, A.ctx.currentTime, 0.6); setTimeout(() => old.out.disconnect(), 5000); }
+  A.bus = makeBus(tr); A.track = tr; A.mel = buildMelody(tr);
+  A.crackle.gain.setTargetAtTime(tr.crackle, A.ctx.currentTime, 0.5);
+  A.step = 0; A.next = A.ctx.currentTime + 0.1;
+}
+function setPlaying(on) {
+  A.playing = on;
+  $('play').textContent = on ? '⏸' : '▶';
+  if (!A.ctx) return;
+  if (on) { A.ctx.resume(); A.next = A.ctx.currentTime + 0.1; } else A.ctx.suspend();
+}
+function start() {
+  if (A.ctx) return;
+  initAudio();
+  setTrack(periodOf(minutesNow()), 0);
+  setPlaying(true);
+  $('start').classList.add('gone');
+}
+
+// UI events ==========
+$('start').onclick = start;
+$('play').onclick = () => { if (!A.ctx) return start(); setPlaying(!A.playing); };
+$('next').onclick = () => { if (!A.ctx) start(); setTrack(A.period, A.idx + 1); };
+$('prev').onclick = () => { if (!A.ctx) start(); setTrack(A.period, A.idx - 1); };
+$('vol').oninput = e => { if (A.master) A.master.gain.setTargetAtTime(+e.target.value, A.ctx.currentTime, 0.05); };
+$('slider').oninput = e => { live = false; testMinute = +e.target.value; $('live').classList.remove('on'); };
+$('live').onclick = () => { live = true; $('live').classList.add('on'); };
+$('rainBtn').onclick = () => setRain(!rain.on);
+$('starBtn').onclick = shootStar;
+$('testToggle').onclick = () => { // animated open/close of the testing panel
+  const card = $('test'), btn = $('testToggle'), closing = !card.classList.contains('collapsed');
+  if (closing) {
+    card.style.width = card.offsetWidth + 'px'; // start from current width
+    btn.textContent = 'show';
+    requestAnimationFrame(() => { card.classList.add('collapsed'); card.style.width = btn.offsetWidth + 2 + 'px'; }); // shrink to the button (+2 for border)
+  } else {
+    card.classList.remove('collapsed'); card.style.width = ''; // grow back to full size
+    btn.textContent = 'hide';
+  }
+};
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
+  if (e.code === 'ArrowRight') $('next').click();
+  if (e.code === 'ArrowLeft') $('prev').click();
+});
+const pad = n => String(Math.floor(n)).padStart(2, '0');
+
+// Running the website ==========
+
+let last = performance.now();
+function frameLoop(t) {
+  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  const now = t / 1000, m = minutesNow();
+  const sunT = (m - 360) / 720, alt = Math.sin(Math.PI * sunT);
+  const dl = smooth(-0.12, 0.3, alt);           
+  const lampOn = smooth(0.45, 0.12, dl);
+
+  rain.v = lerp(rain.v, rain.on ? 1 : 0, dt * 0.6);
+  for (const c of clouds) { c.x += c.v * dt * (1 + rain.v); if (c.x > 1.35) c.x = -0.25; }
+  for (const d of drops) { d.y += d.v * dt * 1.6; if (d.y > 1) { d.y = -0.05; d.x = Math.random(); } }
+  for (const s of shooting) { s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt * 1.3; }
+  while (shooting.length && shooting[0].life <= 0) shooting.shift();
+  randomEvents(dt, dl);
+
+  g = roomG;
+  g.clearRect(0, 0, W, H);
+  drawRoom(m, now);
+  drawFront(m, now);
+  drawLamp(0);
+  g.save(); g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = `rgba(10,12,32,${(1 - dl) * 0.72 + rain.v * 0.12 * dl})`; g.fillRect(0, 0, W, H);
+  g.restore();
+  g = main;
+  drawOutside(m, dl, sunT, alt, now);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(roomCv, 0, 0); g.restore();
+  drawLight(m, dl, sunT, alt, lampOn);
+  if (lampOn > 0.05) drawLamp(lampOn);
+
+  const p = periodOf(m);
+  $('clock').textContent = `${pad(m / 60)}:${pad(m % 60)}:${pad((m * 60) % 60)}`;
+  $('period').textContent = p;
+  $('testTag').style.display = live ? 'none' : 'block';
+  if (live) $('slider').value = Math.floor(m);
+
+  if (A.ctx && A.period !== p) setTrack(p, 0);
+  if (A.rainGain) A.rainGain.gain.setTargetAtTime(rain.v * 0.22, A.ctx.currentTime, 0.3);
+  if (A.bus) A.bus.filter.frequency.setTargetAtTime(A.track.cutoff * (1 - rain.v * 0.45), A.ctx.currentTime, 0.3);
+
+  requestAnimationFrame(frameLoop);
+}
+setTrack(periodOf(minutesNow()), 0);
+requestAnimationFrame(frameLoop);
+</script>
+</body>
+</html>
