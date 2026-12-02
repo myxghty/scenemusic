@@ -3,7 +3,7 @@
 It's just a website that changes according to the time of the day and plays lofi created on the browser to enjoy the view and enjoy some music on the way, this is created to help people concentrate by also making them see their progress (as the view changes according to time), when I tried it out I really really liked it so I hope you feel the same 
 
 
-**Live:** <!-- your GitHub Pages / Vercel link -->
+**Live:** https://myxghty.github.io/scenemusic/
 
 
 
@@ -22,8 +22,6 @@ It's just a website that changes according to the time of the day and plays lofi
 ## Why I made it
 
 I wanted something that helped me focus and also helped me visualise the time passing so this website is really good for it as the lofi is less distracting and the minimalistic view is also a a very nice touch so I hope people like it the same way I liked making this
-
-## How it works
 
 ## How it works
 
