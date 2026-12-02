@@ -1,4 +1,4 @@
-# Scenicmusic
+# Scenemusic
 
 It's just a website that changes according to the time of the day and plays lofi created on the browser to enjoy the view and enjoy some music on the way, this is created to help people concentrate by also making them see their progress (as the view changes according to time), when I tried it out I really really liked it so I hope you feel the same 
 
@@ -12,7 +12,7 @@ It's just a website that changes according to the time of the day and plays lofi
 - The view outside follows your real clock
 - The room changes too
 - Music for every time of day, made live in the browser (no audio files)
-  - Morning: A very joy music almost hip hop to welcome the morning
+  - Morning: Upbeat, happy music, almost hip hop to welcome the morning
   - Afternoon: Chilling to concentrate
   - Evening: Calming for those extended views
   - Night: Something dreamy that helps you sleep or focus
@@ -21,7 +21,7 @@ It's just a website that changes according to the time of the day and plays lofi
 
 ## Why I made it
 
-I wanted something that helped me focus and also helped me visualise the time passing so this website is really good for it as the lofi is less distracting and the minimalistic view is also a a very nice touch so I hope people like it the same way I liked making this
+I wanted something that helped me focus and also helped me visualise the time passing so this website is really good for it as the lofi is less distracting and the minimalistic view is also a very nice touch so I hope people like it the same way I liked making this
 
 ## How it works
 
