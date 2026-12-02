@@ -44,7 +44,7 @@ The music isn't audio files either. It's made live in the browser with the Web A
 Just open `index.html` in your browser. That's it.
 
 ```bash
-git clone https://github.com/myxghty/<!-- repo name -->.git
+git clone https://github.com/myxghty/scenemusic.git
 ```
 
 ## What's next
